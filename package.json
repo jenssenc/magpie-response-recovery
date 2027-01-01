@@ -1,14 +1,14 @@
 {
   "name": "magpie-response-recovery",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
-  "description": "Codex 的 AgentRouter 回复截断与压缩失败自动恢复。保留原模型和原会话。",
+  "description": "为 Codex 处理 AgentRouter 回复截断、压缩失败及 Astra 图片数量超限，保留原模型和原会话。",
   "main": "./server.js",
   "scripts": { "test": "node --test tests/*.test.mjs" },
   "magpie": {
     "name": "对话自动恢复",
     "page": {"title": "对话自动恢复", "icon": "page/icon.svg", "file": "page/index.html", "titles": {"zh":"对话自动恢复","zh-TW":"對話自動恢復","en":"Conversation recovery"}},
-    "options": {"retryOutput":true,"retryCompact":true,"fallback":"xingchiapi/gpt-6.1-sol"}
+    "options": {"retryOutput":true,"limitImages":true,"retryCompact":true,"fallback":"xingchiapi/gpt-6.1-sol"}
   }
 }

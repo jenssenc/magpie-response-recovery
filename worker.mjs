@@ -22,8 +22,8 @@ let last={},lastTraffic=0,drained=0,since=Date.now(),bridge,closeAt=0;
 const writes=[];
 try {const prev=readJSON(history);if(prev && typeof prev==='object') last=prev;} catch {}
 function publish() {
-  const {retryOutput,retryCompact,selected,models,issue}=prefs;
-  const pub={retryOutput,retryCompact,selected,models,issue,state,last,port,magpiePort,since,lastTraffic};
+  const {retryOutput,limitImages,retryCompact,selected,models,issue}=prefs;
+  const pub={retryOutput,limitImages,retryCompact,selected,models,issue,state,last,port,magpiePort,since,lastTraffic};
   const css=':root{--recovery:"'+encodeURIComponent(JSON.stringify(pub))+'"}\n';
   if(prevCSS===css) return;
   try {atomic(page,css);prevCSS=css;} catch {}

@@ -15,8 +15,45 @@ export function listModels(models, providers) {
   }
   return [...found.values()];
 }
+const stateless = body => isProtected(body?.model) && Array.isArray(body.input) &&
+  !body.previous_response_id && !body.background && body.store !== true;
+
+// The tested AgentRouter Astra endpoint accepts 50 images, but rejects 51 with
+// a generic 400/30000. Count typed parts only. Never infer the cause from the
+// error code alone. Do not change the client history, user images or latest view.
+export const ASTRA_IMAGE_LIMIT=50;
+export function fitToolImages(body) {
+  if(!stateless(body) || body.model!=='agentrouter/gpt-6.3-astra') return;
+  let total=0, newest=-1;
+  const candidates=[];
+  for(const [index,item] of body.input.entries()) {
+    if(item?.type==='compaction_trigger') return;
+    const tool=item?.type==='function_call_output' || item?.type==='custom_tool_call_output';
+    const parts=tool?item.output:item?.content;
+    if(!Array.isArray(parts)) continue;
+    for(const [partIndex,part] of parts.entries()) {
+      if(part?.type!=='input_image') continue;
+      total++;
+      if(!tool) continue;
+      newest=index;
+      if(item.call_id && !item.role && typeof part.image_url==='string' &&
+          /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(part.image_url)) candidates.push([index,partIndex]);
+    }
+  }
+  const over=total-ASTRA_IMAGE_LIMIT;
+  if(over<=0) return;
+  // If keeping the user's attachments and the last tool image group leaves
+  // too few eligible images, send the original instead of losing any evidence.
+  if(candidates.length<over || candidates[over-1][0]===newest) return {body,total,omitted:0};
+  const input=body.input.slice();
+  for(const [i,j] of candidates.slice(0,over)) {
+    if(input[i]===body.input[i]) input[i]={...input[i],output:input[i].output.slice()};
+    input[i].output[j]={type:'input_text',text:'[图片数量超限，本次请求省略一张较早的工具截图。]'};
+  }
+  return {body:{...body,input},total,omitted:over};
+}
 export function requestKind(body, options) {
-  if (!isProtected(body?.model) || !Array.isArray(body.input) || body.previous_response_id || body.background || body.store === true) return '';
+  if (!stateless(body)) return '';
   const triggers = body.input.filter(item => item?.type === 'compaction_trigger');
   if (triggers.length) {
     if (!options.retryCompact || !options.fallback || triggers.length !== 1 || body.input.at(-1)?.type !== 'compaction_trigger') return '';

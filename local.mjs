@@ -73,6 +73,6 @@ export function loadOptions(cfg,codex,entry,cache) {
     else if(cache.native) issue='native';
     else if(!models.some(m=>m.id===selected)) issue='model';
   } catch {issue='catalog';}
-  return {enabled:!!entry, retryOutput:options.retryOutput!==false,retryCompact:options.retryCompact!==false,
+  return {enabled:!!entry, retryOutput:options.retryOutput!==false,limitImages:options.limitImages!==false,retryCompact:options.retryCompact!==false,
     fallback:issue?'':selected,selected,issue,models};
 }

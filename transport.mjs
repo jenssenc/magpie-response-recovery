@@ -3,7 +3,7 @@ import {once} from 'node:events';
 import {createHash} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 import * as zlib from 'node:zlib';
-import {requestKind, compactError, compactRetry, replyRetry, incomplete, safeOutput, unfinishedText, retryResult, validSummary} from './recovery.mjs';
+import {requestKind, fitToolImages, compactError, compactRetry, replyRetry, incomplete, safeOutput, unfinishedText, retryResult, validSummary} from './recovery.mjs';
 import {frames, bodyOf, OutputGate, combined} from './stream.mjs';
 
 const host='127.0.0.1';
@@ -37,8 +37,10 @@ async function write(res, chunk, signal) {
   if (signal.aborted) throw Error('gone');
   if (chunk && !res.write(chunk)) await once(res,'drain',{signal});
 }
-function forward(port,req,signal,buffer,changed=false) {
-  const h=headers(req.headers,buffer?['content-length','accept-encoding',...(changed?['content-encoding','content-md5','digest','idempotency-key']:[])]:[]);
+function forward(port,req,signal,buffer,change='') {
+  const h=headers(req.headers,buffer?['content-length','accept-encoding',
+    ...(change?['content-encoding','content-md5','content-digest','digest']:[]),
+    ...(change==='retry'?['idempotency-key']:[])]:[]);
   if(buffer) {
     h['content-length']=String(buffer.length);
     h['accept-encoding']='identity';
@@ -82,14 +84,23 @@ export function createRelay({magpiePort,options,record=()=>{},traffic=()=>{}}) {
           req.headers['x-magpie-account'] || req.headers['x-magpie-model'] ||
           !/codex/i.test([req.headers.originator,req.headers['user-agent']].join(' '))) return passthrough();
       const raw=await read(req,MAX_BODY);
-      let body,kind='';
+      let body,kind='',images,payload=raw;
       try {
         body=JSON.parse(unpack(raw,req.headers['content-encoding']).toString('utf8'));
+        if(cfg.limitImages!==false) images=fitToolImages(body);
+        if(images?.omitted) {
+          payload=Buffer.from(JSON.stringify(images.body));
+          body=images.body;
+        }
         kind=requestKind(body,cfg);
-      } catch { /* Unknown shapes are forwarded unmodified. */ }
-      const original=await forward(magpiePort,req,signal,raw);
+      } catch { images=undefined;payload=raw;kind=''; }
+      const original=await forward(magpiePort,req,signal,payload,images?.omitted?'prepare':'');
+      if(kind || images) traffic();
+      if(images) {
+        try {record({time:Date.now(),kind:'images',state:images.omitted?'trimmed':'protected',model:body.model,
+          total:images.total,omitted:images.omitted,status:original.statusCode});} catch {}
+      }
       if(!kind) return relay(original);
-      traffic();
       const status=original.statusCode;
       const isSse=original.headers['content-type']?.includes('text/event-stream');
       const event=(state,detail={})=>{
@@ -107,7 +118,7 @@ export function createRelay({magpiePort,options,record=()=>{},traffic=()=>{}}) {
           const next=kind==='compact'?compactRetry(body,cfg.fallback):replyRetry(body,prefix);
           const timeout=AbortSignal.timeout(kind==='compact'?170000:200000);
           const retrySignal=AbortSignal.any([signal,timeout]);
-          const answer=await forward(magpiePort,req,retrySignal,Buffer.from(JSON.stringify(next)),true);
+          const answer=await forward(magpiePort,req,retrySignal,Buffer.from(JSON.stringify(next)),'retry');
           const buf=await read(answer);
           if(retrySignal.aborted) throw Error('cancelled');
           const r=parseResponse(buf,answer.headers);

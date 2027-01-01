@@ -14,6 +14,12 @@ function message(id,text='',warn=false){const node=el(id);node.textContent=text;
 function notice(text,warn=false){message('notice',text,warn);}
 function badge(id,text,kind){el(id).textContent=text;el(id).className='badge '+kind;}
 function displayEvent(kind,entry){
+  if(kind==='images' && entry) {
+    const trimmed=entry.state==='trimmed';
+    badge('imagesState',trimmed?'已精简':'保留原图',trimmed && entry.status===200?'':'warn');
+    const detail=trimmed?'原有 '+entry.total+' 张，省略旧截图 '+entry.omitted+' 张，发送 '+(entry.total-entry.omitted)+' 张':entry.total+' 张，旧截图不足，原样发送';
+    message('imagesTime',[format(entry.time),detail,'HTTP '+entry.status].join(' · '));return;
+  }
   const known=entry && events[entry.state];
   badge(kind+'State',known||'暂无记录',!known?'none':entry.state==='recovered'?'':'warn');
   const model=state.models.find(m=>m.id===entry?.used);
@@ -22,13 +28,13 @@ function displayEvent(kind,entry){
   const line=known?[format(entry.time),entry.state==='unsafe'||entry.state==='duplicate'?entry.model:name,result].filter(Boolean).join(' · '):'';
   message(kind+'Time',line);
 }
-const value=()=>({retryOutput:el('output').checked,retryCompact:el('compact').checked,fallback:choice.value});
-const equal=(a,s)=>a.retryOutput===s.retryOutput && a.retryCompact===s.retryCompact && a.fallback===s.selected;
+const value=()=>({retryOutput:el('output').checked,limitImages:el('images').checked,retryCompact:el('compact').checked,fallback:choice.value});
+const equal=(a,s)=>a.retryOutput===s.retryOutput && a.limitImages===s.limitImages && a.retryCompact===s.retryCompact && a.fallback===s.selected;
 function redraw(){
   if(!state)return;
   const v=value();dirty=!equal(v,state);
   const locked=!!pending||!connected;
-  el('output').disabled=locked;el('compact').disabled=locked;choice.disabled=locked||!v.retryCompact;
+  el('output').disabled=locked;el('images').disabled=locked;el('compact').disabled=locked;choice.disabled=locked||!v.retryCompact;
   el('nested').hidden=!v.retryCompact;
   const listed=state.models.some(m=>m.id===choice.value);
   message('issue',!listed?issues.model:state.issue!=='model'?issues[state.issue]:'',true);
@@ -38,7 +44,7 @@ function redraw(){
   el('saved').textContent=dirty?'有未保存的更改':'每次失败最多自动重试一次';
 }
 function reset(){
-  el('output').checked=state.retryOutput;el('compact').checked=state.retryCompact;choice.value=state.selected;
+  el('output').checked=state.retryOutput;el('images').checked=state.limitImages;el('compact').checked=state.retryCompact;choice.value=state.selected;
   redraw();
 }
 function render(next) {
@@ -64,8 +70,8 @@ function render(next) {
   }
   if(pending && equal(pending,state)){pending=null;reset();notice('设置已生效，将用于后续请求。');}
   else if(!dirty && !pending)reset();
-  else if(old && !pending && !equal({retryOutput:old.retryOutput,retryCompact:old.retryCompact,fallback:old.selected},state))notice('其他窗口已更新设置，请先撤销本次修改。',true);
-  displayEvent('output',state.last?.output);displayEvent('compact',state.last?.compact);
+  else if(old && !pending && !equal({...old,fallback:old.selected},state))notice('其他窗口已更新设置，请先撤销本次修改。',true);
+  for(const kind of ['output','images','compact'])displayEvent(kind,state.last?.[kind]);
   redraw();
 }
 function getStatus(){
@@ -87,7 +93,7 @@ el('save').addEventListener('click',async()=>{
   const update=value();pending=update;redraw();notice('正在核对设置…');
   try {
     const opts=(await magpie.options.get())||{};
-    if(!equal({retryOutput:opts.retryOutput!==false,retryCompact:opts.retryCompact!==false,fallback:opts.fallback??'xingchiapi/gpt-6.1-sol'},state))throw Error('conflict');
+    if(!equal({retryOutput:opts.retryOutput!==false,limitImages:opts.limitImages!==false,retryCompact:opts.retryCompact!==false,fallback:opts.fallback??'xingchiapi/gpt-6.1-sol'},state))throw Error('conflict');
     await magpie.options.set({...opts,...update});
     for(let i=0;pending && i<20;i++){await new Promise(r=>setTimeout(r,550));await getStatus();}
     if(pending)notice('已提交，尚未收到服务确认，请刷新核对。',true);
@@ -95,7 +101,7 @@ el('save').addEventListener('click',async()=>{
   finally{pending=null;redraw();}
 });
 el('reset').addEventListener('click',()=>{reset();notice('');});
-for(const id of ['output','compact','choice'])el(id).addEventListener('change',()=>{redraw();notice('');});
+for(const id of ['output','images','compact','choice'])el(id).addEventListener('change',()=>{redraw();notice('');});
 el('refresh').addEventListener('click',()=>getStatus());
 (async()=>{
   try {await magpie.ready;connected=true;}catch{}

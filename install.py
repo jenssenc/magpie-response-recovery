@@ -70,7 +70,7 @@ def status():
     if (DEST/'install.json').is_file():s=read(DEST/'install.json')
     print(json.dumps(dict(installed=bool(p),enabled=bool(p and not p.get('off')),running=listener(),
         connected=bool(s and conn(TOML.read_text())==url(s['port'])),originalPort=s.get('magpiePort'),localPort=s.get('port'),
-        retryOutput=state.get('retryOutput'),retryCompact=state.get('retryCompact'),fallback=state.get('selected'),
+        retryOutput=state.get('retryOutput'),limitImages=state.get('limitImages'),retryCompact=state.get('retryCompact'),fallback=state.get('selected'),
         eligibleModels=len(state.get('models') or []),warning=state.get('issue'),lastProtectedRequestAt=state.get('lastTraffic'),
         last=state.get('last',{})),ensure_ascii=False,indent=2))
 
