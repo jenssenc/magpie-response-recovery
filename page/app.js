@@ -3,7 +3,7 @@ const el=id=>document.getElementById(id);
 const choice=el('choice');
 let state,connected=false,dirty=false,pending=null,loadPromise,version='';
 const issues={model:'已保存的模型当前不可用。请选择其他备用模型。',global:'检测到 Magpie 全局压缩模型，已暂停备用重试，避免覆盖全局选择。',native:'AgentRouter 使用原生压缩，备用模型无法读取专用摘要，已暂停压缩重试。',catalog:'暂时无法读取 Magpie 的 Codex 模型列表。'};
-const events={retry:'重试中',recovered:'已恢复',unsafe:'已跳过工具调用',failed:'重试失败',duplicate:'已阻止重复重试',cancelled:'已取消'};
+const events={primary:'原模型已响应',retry:'重试中',recovered:'已恢复',unsafe:'已跳过工具调用',failed:'重试失败',duplicate:'已阻止重复重试',cancelled:'已取消'};
 const format=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const label=m=>{
   if(!m)return '';
@@ -18,13 +18,16 @@ function displayEvent(kind,entry){
     const trimmed=entry.state==='trimmed';
     badge('imagesState',trimmed?'已精简':'保留原图',trimmed && entry.status===200?'':'warn');
     const detail=trimmed?'原有 '+entry.total+' 张，省略旧截图 '+entry.omitted+' 张，发送 '+(entry.total-entry.omitted)+' 张':entry.total+' 张，旧截图不足，原样发送';
-    message('imagesTime',[format(entry.time),detail,'HTTP '+entry.status].join(' · '));return;
+    const stage=entry.compact?'压缩首次请求':'普通请求';
+    message('imagesTime',[format(entry.time),stage,detail,'HTTP '+entry.status].join(' · '));return;
   }
   const known=entry && events[entry.state];
-  badge(kind+'State',known||'暂无记录',!known?'none':entry.state==='recovered'?'':'warn');
+  badge(kind+'State',known||'暂无记录',!known?'none':['primary','recovered'].includes(entry.state)?'':'warn');
   const model=state.models.find(m=>m.id===entry?.used);
   const name=model?label(model):entry?.used;
-  const result=entry?.reason==='truncated'?'再次达到上限':entry?.reason==='invalid'?'未返回完整结果':entry?.retryStatus?'重试 HTTP '+entry.retryStatus:'';
+  const reasons={timeout:'等待重试结果超时',connection:'重试连接未完成',truncated:'再次达到上限',invalid:'未返回完整结果'};
+  const result=entry?.state==='primary'?'精简后发送 '+(entry.total-entry.omitted)+' 张 · HTTP '+entry.status:
+    reasons[entry?.reason] || (entry?.retryStatus?'重试 HTTP '+entry.retryStatus:'');
   const line=known?[format(entry.time),entry.state==='unsafe'||entry.state==='duplicate'?entry.model:name,result].filter(Boolean).join(' · '):'';
   message(kind+'Time',line);
 }

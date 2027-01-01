@@ -23,7 +23,7 @@
       </div>
       <div class="block">
         <label class="rowhead" for="images"><strong>图片超过 50 张时精简旧截图</strong><input type="checkbox" id="images" role="switch"></label>
-        <p>仅用于 AgentRouter 的 GPT-6.3 Astra。发送时保留用户原图和最近一批工具截图，只省略超出数量的旧工具截图。原会话不变。</p>
+        <p>适用于 AgentRouter GPT-6.3 Astra 的普通请求和上下文压缩。只在发送时省略超量的旧工具截图，保留用户原图和最近一批工具截图。原会话不变。</p>
       </div>
       <div class="block">
         <label class="rowhead" for="compact"><strong>压缩失败时自动重试</strong><input type="checkbox" id="compact" role="switch"></label>
@@ -42,7 +42,7 @@
     <section class="events" aria-label="最近处理">
       <div class="block"><div class="rowhead"><strong>输出截断</strong><span class="badge" id="outputState"></span></div><p id="outputTime"></p></div>
       <div class="block"><div class="rowhead"><strong>图片数量超限</strong><span class="badge" id="imagesState"></span></div><p id="imagesTime"></p></div>
-      <div class="block"><div class="rowhead"><strong>压缩失败</strong><span class="badge" id="compactState"></span></div><p id="compactTime"></p></div>
+      <div class="block"><div class="rowhead"><strong>上下文压缩</strong><span class="badge" id="compactState"></span></div><p id="compactTime"></p></div>
     </section>
     <aside><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.6"/><path d="M10 9v5m0-8v.2"/></svg><span>只处理接入后的新请求。取消请求、内容过滤和普通参数错误会原样返回。插件不保存对话正文或图片。</span></aside>
     <small id="address"></small>

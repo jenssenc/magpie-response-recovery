@@ -17,6 +17,11 @@ export function listModels(models, providers) {
 }
 const stateless = body => isProtected(body?.model) && Array.isArray(body.input) &&
   !body.previous_response_id && !body.background && body.store !== true;
+const trigger = item => item?.type === 'compaction_trigger';
+// A V2 trigger belongs at the end, once. Provider-sealed summaries are not portable.
+const portableCompact = input => trigger(input.at(-1)) && input.findIndex(trigger) === input.length-1 &&
+  !input.some(it => ['compaction','compaction_summary'].includes(it?.type) &&
+    !String(it.encrypted_content || '').startsWith('magpie1:'));
 
 // The tested AgentRouter Astra endpoint accepts 50 images, but rejects 51 with
 // a generic 400/30000. Count typed parts only. Never infer the cause from the
@@ -24,10 +29,12 @@ const stateless = body => isProtected(body?.model) && Array.isArray(body.input) 
 export const ASTRA_IMAGE_LIMIT=50;
 export function fitToolImages(body) {
   if(!stateless(body) || body.model!=='agentrouter/gpt-6.3-astra') return;
+  // Prepare the same history once, before both the summary request and any retry.
+  if(body.input.some(trigger) && !portableCompact(body.input)) return;
   let total=0, newest=-1;
   const candidates=[];
   for(const [index,item] of body.input.entries()) {
-    if(item?.type==='compaction_trigger') return;
+    if(trigger(item)) continue;
     const tool=item?.type==='function_call_output' || item?.type==='custom_tool_call_output';
     const parts=tool?item.output:item?.content;
     if(!Array.isArray(parts)) continue;
@@ -54,14 +61,8 @@ export function fitToolImages(body) {
 }
 export function requestKind(body, options) {
   if (!stateless(body)) return '';
-  const triggers = body.input.filter(item => item?.type === 'compaction_trigger');
-  if (triggers.length) {
-    if (!options.retryCompact || !options.fallback || triggers.length !== 1 || body.input.at(-1)?.type !== 'compaction_trigger') return '';
-    // A provider-sealed summary is not portable. Only Magpie's plain text envelope is.
-    if (body.input.some(it => ['compaction','compaction_summary'].includes(it?.type) &&
-      !String(it.encrypted_content || '').startsWith('magpie1:'))) return '';
-    return 'compact';
-  }
+  if (body.input.some(trigger))
+    return options.retryCompact && options.fallback && portableCompact(body.input) ? 'compact' : '';
   return options.retryOutput ? 'output' : '';
 }
 export const incomplete = r => r?.status === 'incomplete' && r.incomplete_details?.reason === 'max_output_tokens';

@@ -9,6 +9,11 @@ import {frames, bodyOf, OutputGate, combined} from './stream.mjs';
 const host='127.0.0.1';
 const MAX_BODY=48*1024*1024;
 const MAX_REPLY=12*1024*1024;
+// Magpie can wait 240 s for a summary, then return a local one. Codex's
+// default 300 s idle budget covers BOTH attempts, including the first failure.
+export function compactRetryMs(elapsedMs) {
+  return Math.max(0,Math.min(255000,295000-Math.ceil(elapsedMs)));
+}
 const blockedHeaders=['host','connection','keep-alive','transfer-encoding','upgrade','proxy-authorization','proxy-authenticate','te','trailer','expect'];
 function headers(source, drop=[]) {
   const h={...source};
@@ -71,6 +76,7 @@ export function createRelay({magpiePort,options,record=()=>{},traffic=()=>{}}) {
   if(!Number.isInteger(magpiePort) || magpiePort<1 || magpiePort>65535) throw Error('port');
   const recent=new Map();
   return http.createServer({requestTimeout:300000,headersTimeout:20000},(req,res)=>{
+    const started=performance.now();
     const controller=new AbortController(),signal=controller.signal;
     res.on('close',()=>{if(!res.writableEnded) controller.abort();});
     const run=async()=>{
@@ -98,7 +104,7 @@ export function createRelay({magpiePort,options,record=()=>{},traffic=()=>{}}) {
       if(kind || images) traffic();
       if(images) {
         try {record({time:Date.now(),kind:'images',state:images.omitted?'trimmed':'protected',model:body.model,
-          total:images.total,omitted:images.omitted,status:original.statusCode});} catch {}
+          compact:body.input.at(-1)?.type==='compaction_trigger',total:images.total,omitted:images.omitted,status:original.statusCode});} catch {}
       }
       if(!kind) return relay(original);
       const status=original.statusCode;
@@ -112,11 +118,15 @@ export function createRelay({magpiePort,options,record=()=>{},traffic=()=>{}}) {
         const key=dedupKey(body,kind,req),now=Date.now();
         for(const [k,at] of recent) if(now-at>180000) recent.delete(k);
         if(recent.has(key) || recent.size>=256) {event('duplicate');return;}
-        recent.set(key,now);
+        const budget=kind==='compact'?compactRetryMs(performance.now()-started):200000;
+        if(!budget) {event('failed',{reason:'timeout'});return;}
+        // A long summary can exceed the deduplication window. Keep its slot
+        // until the request finishes, then start the cooldown.
+        recent.set(key,Infinity);
+        const timeout=AbortSignal.timeout(budget);
         event('retry');
         try {
           const next=kind==='compact'?compactRetry(body,cfg.fallback):replyRetry(body,prefix);
-          const timeout=AbortSignal.timeout(kind==='compact'?170000:200000);
           const retrySignal=AbortSignal.any([signal,timeout]);
           const answer=await forward(magpiePort,req,retrySignal,Buffer.from(JSON.stringify(next)),'retry');
           const buf=await read(answer);
@@ -125,9 +135,16 @@ export function createRelay({magpiePort,options,record=()=>{},traffic=()=>{}}) {
           const valid=answer.statusCode===200 && (kind==='compact'?validSummary(r):retryResult(r,!!prefix));
           if(!valid) {event('failed',{retryStatus:answer.statusCode,reason:incomplete(r)?'truncated':answer.statusCode===200?'invalid':''});return;}
           return {answer,buf,r};
-        }catch{event(signal.aborted?'cancelled':'failed');}
+        }catch{
+          if(signal.aborted) event('cancelled');
+          else event('failed',{reason:timeout.aborted?'timeout':'connection'});
+        }finally{recent.set(key,Date.now());}
       };
       if(kind==='compact') {
+        if(status===200 && images?.omitted) {
+          await relay(original);
+          event('primary',{used:body.model,total:images.total,omitted:images.omitted});return;
+        }
         if(![400,502].includes(status)) return relay(original);
         const buf=await read(original);
         if(compactError(status,parseResponse(buf,original.headers))) {
