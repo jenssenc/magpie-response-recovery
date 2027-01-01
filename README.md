@@ -1,2 +1,76 @@
-# magpie-response-recovery
-对话自动恢复 · 适用于 macOS 上的 Codex 与 Magpie。AgentRouter 回复达到输出上限时自动续接，压缩失败时使用可选的备用模型重试一次。
+# Magpie 对话自动恢复
+
+适用于 macOS 上的 Codex 与 Magpie。AgentRouter 的回复触及输出上限时，插件用原模型尝试续接。上下文压缩遇到特定错误时，插件将本次压缩交给可选的备用模型。日常对话沿用原模型，无需路由组。
+
+[下载 v1.0.0](https://github.com/jenssenc/magpie-response-recovery/releases/tag/v1.0.0) · [反馈问题](https://github.com/jenssenc/magpie-response-recovery/issues)
+
+> **首次安装需要运行 `python3 install.py`。** 安装脚本会注册本地插件，并将 Codex 的 Magpie 连接指向本机转发端口。只在 Magpie 中添加 GitHub 地址无法完成接入。
+
+## 安装前
+
+- 使用 macOS、Python 3 和运行中的 Magpie 本机网关。当前版本使用 `/Applications/magpie.app` 和 `/Applications/ChatGPT.app/Contents/Resources/node`，无需安装 npm 依赖。
+- Codex 使用默认配置目录 `~/.codex`，当前供应商为 `magpie`。Magpie 使用默认目录 `~/.config/magpie`，并保持全局压缩模型为默认值。
+- 首次安装需启用 AgentRouter 和星驰，两者都使用 Magpie 文字压缩。Codex 模型列表中需要有 `xingchiapi/gpt-6.1-sol`。安装后可在插件设置里改选其他备用模型。
+
+**数据和费用**　两个恢复开关默认开启。发生压缩重试时，Magpie 会把本次待压缩的历史交给备用供应商，可能包含项目资料和工具输出，并使用该供应商的额度。对跨供应商传输有限制的项目，请在恢复工作前关闭「压缩失败时自动重试」并保存。插件不单独记录对话正文。
+
+## 首次安装
+
+从 [Releases](https://github.com/jenssenc/magpie-response-recovery/releases) 下载并解压，在含有 `install.py` 的目录运行以下命令。
+
+```sh
+python3 install.py
+python3 install.py --status
+```
+
+也可用 Git 获取同一版本。
+
+```sh
+git clone --branch v1.0.0 --depth 1 https://github.com/jenssenc/magpie-response-recovery.git
+cd magpie-response-recovery
+python3 install.py
+```
+
+已有本地安装时，直接用 `python3 install.py --status` 检查即可。正常情况下 `enabled`、`running` 和 `connected` 均为 `true`。该状态表示本机转发服务已启动、配置地址已接入。要确认当前会话在使用新连接，请检查下方的「最近请求」。
+
+## 开始使用
+
+1. 如果插件已安装，保留现有 Codex 模型。等正在执行的任务结束后，按 **⌘Q** 完全退出 Codex，重新打开原来的对话。已经打开的会话可能缓存了安装前的地址。
+2. 在 **Magpie → 插件页面 → 对话自动恢复** 查看状态。接入后，符合条件的请求会更新「最近请求」。这里显示所有受保护会话的最近一次请求时间。正常请求不会增加「最近处理」记录。
+3. 「输出达到上限时续接」和「压缩失败时自动重试」默认都开启。要调整备用供应商，在「压缩失败时自动重试」下选择「备用压缩模型」，点「保存设置」。选择只影响后续的压缩重试。
+
+## 两类错误怎么处理
+
+| 触发条件 | 自动处理 |
+| --- | --- |
+| 回复返回 `response.incomplete`，原因是 `max_output_tokens` | 用原模型再试一次。正文已经输出一部分时，取末尾最多 4,800 个字符作为衔接，续写时关闭工具。工具参数或推理被截断时，丢弃未完成的步骤，让原模型核对已有进度后缩小下一步。 |
+| Codex 发起 V2 压缩，AgentRouter 返回 HTTP 400 且错误码为 `30000`，或网关明确报告压缩输出超限 | 只将这次压缩交给备用模型再试一次。默认使用星驰 GPT-6.1 Sol，推理强度为 medium。成功取得 Magpie 可读取的摘要后，原模型继续处理后续请求。 |
+
+每个请求最多自动重试一次。同一会话、模型、类型和输入在 3 分钟内避免重复重试。已向客户端交付完整工具调用或检测到服务端工具开始执行时，跳过输出重试。主动取消、内容过滤、权限、限流及普通参数错误不触发上述恢复。重试失败仍保留原始错误。可以在「最近处理」里分别查看两种错误的最后处理结果。
+
+## 连接和适用范围
+
+- 适用于 macOS 上使用默认配置目录的 Codex 与 Magpie。本机服务由 Magpie 插件启动，使用 Codex 随附的 Node.js，仅监听 `127.0.0.1`，转发至原 Magpie 网关。安装程序只改动 Codex 配置中 `[model_providers.magpie]` 的本机 `base_url`。插件页面底部可核对两个端口。
+- 插件安装在 `~/.config/magpie/local-plugins/magpie-response-recovery`。它读取本机网关、插件、供应商和模型配置，用于检查连接和筛选备用模型。运行状态位于 `~/.config/magpie/response-recovery` 和安装目录的 `page/state.css`。请勿上传安装目录或包含真实会话的日志。
+- 自动恢复适用于接入后新发生的、带有请求长度的标准 `/v1/responses` 请求，模型标识以 `agentrouter/` 开头。旧版 `/backend-api/codex` 连接、手动固定账号、原生加密摘要、已过期的错误记录均不在压缩恢复范围内。插件不会回放旧任务。
+- 备用候选来自当前已启用、支持 Magpie 文字压缩、已在 Codex 列出且标称上下文窗口至少为 272,000 token 的其他供应商模型。实际可用性由供应商的模型权限、额度和输入限制决定。指定了 Magpie 全局压缩模型时，插件暂停备用压缩重试。
+- 插件不提高模型输出上限。正文续写仍有可能重复或漏掉少量内容。长回复、并行工具或无法安全识别的响应可能直接返回。现有会话卡在旧连接时，先完成当前工作，再完全退出并打开 Codex。
+
+## 停用和恢复
+
+只想暂停一种恢复时，在插件页面关闭对应的开关并保存。要完全停用，在 Magpie 插件列表关闭「对话自动恢复」。插件会尝试将自己接管的本机地址还原为原网关地址，保留其他配置。停用或移除前先等任务完成，之后重新打开 Codex，避免旧会话仍使用已关闭的端口。
+
+需要命令行检查时，在解压后的插件目录中运行以下命令。已安装的机器无需再次安装。
+
+| 操作 | 命令 |
+| --- | --- |
+| 查看安装、运行、连接和最近处理状态 | `python3 install.py --status` |
+| 停用并核对地址还原，适用于服务中断后手动恢复连接 | `python3 install.py --disable` |
+| 重新启用已有安装 | `python3 install.py --enable` |
+| 取消插件注册并还原地址，保留本地文件 | `python3 install.py --remove` |
+| 在具备原版应用路径、已配置两家供应商且 Magpie 网关运行的 Mac 上首次安装 | `python3 install.py` |
+| 使用 Codex 随附的 Node.js 运行离线测试 | `/Applications/ChatGPT.app/Contents/Resources/node --test tests/*.test.mjs` |
+
+## 验证范围
+
+在独立测试会话中模拟两类首次错误，分别由真实 AgentRouter 与星驰 GPT-6.1 Sol 完成重试。压缩后，原模型从摘要中正确读回测试信息。另用隔离网关验证了正常回复、工具调用、重试失败、长时间生成、停用还原和重启接入。测试未向原工作会话发送消息，也未重放其历史任务。
